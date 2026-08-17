@@ -36,6 +36,7 @@ import org.javacord.api.entity.message.Reaction;
 import org.javacord.api.entity.message.mention.AllowedMentionsBuilder;
 import org.javacord.api.entity.server.Server;
 import org.javacord.api.entity.user.User;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -202,7 +203,10 @@ public final class ModUpdateHandler {
 						URI uri = new URI(rawUrl);
 
 						LOGGER.debug("processing url {}", uri);
-						outputs.add(handleUrl(msg.getChannel().getId(), uri, instancePath, simulate));
+						InstallResult result = handleUrl(msg.getChannel().getId(), uri, instancePath, simulate);
+						if (result != null) {
+							outputs.add(result);
+						}
 						it.remove();
 					} catch (URISyntaxException e) {
 						// ignore
@@ -258,6 +262,7 @@ public final class ModUpdateHandler {
 		}
 	}
 
+	@Nullable
 	private static InstallResult handleUrl(Long channelId, URI uri, Path instancePath, boolean simulate) throws Exception {
 		String host = uri.getHost();
 		String path = uri.getPath();
@@ -266,20 +271,30 @@ public final class ModUpdateHandler {
 
 		if (host.equals(CF_LINK_HOST)
 				&& (matcher = CF_LINK_PATTERN.matcher(path)).matches()) {
-//			URI lookupUrl = new URI("https", null, "addons-ecs.forgesvc.net", -1, "/api/v2/addon/0/file/%s/download-url".formatted(matcher.group(1)), null, null);
-//			HttpResponse<String> response = httpClient.send(HttpRequest.newBuilder(lookupUrl).timeout(TIMEOUT).build(), BodyHandlers.ofString());
-//			if (response.statusCode() != 200) throw new IOException("Request to "+lookupUrl+" failed: "+response.statusCode());
-//
-//			uri = new URI(response.body().trim());
 			uri = fetchFileUriFromCurse(matcher);
+		}
+
+		if (uri == null) {
+			return null;
 		}
 
 		return handleDownload(channelId, uri, instancePath, simulate);
 	}
 
+	@Nullable
 	private static URI fetchFileUriFromCurse(Matcher matcher) throws URISyntaxException, JsonParseException, IOException, InterruptedException {
+		String slug = matcher.group(1);
+		if (slug == null || slug.isBlank()) {
+			return null;
+		}
+
+		String fileId = matcher.group(2);
+		if (fileId == null || fileId.isBlank()) {
+			return null;
+		}
+
 		// It's mad how much you have to do to simply get the file from cf these days
-		URI modSearchUrl = new URI("https", null, "api.curseforge.com", -1, "/v1/mods/search", "slug=%s&gameId=432&classId=6".formatted(matcher.group(1)), null);
+		URI modSearchUrl = new URI("https", null, "api.curseforge.com", -1, "/v1/mods/search", "slug=%s&gameId=432&classId=6".formatted(slug), null);
 		HttpResponse<String> response = httpClient.send(HttpRequest.newBuilder(modSearchUrl).headers("x-api-key", Main.config.getCfApiToken()).timeout(TIMEOUT).build(), BodyHandlers.ofString());
 
 		// Fetch the id from the first data object
@@ -291,7 +306,6 @@ public final class ModUpdateHandler {
 
 		int projectId = responseBody.get("data").getAsJsonArray().get(0).getAsJsonObject().get("id").getAsInt();
 
-		String fileId = matcher.group(2);
 		// Get the file name by looking up the file id using the projectId from above
 		URI filesUrl = new URI("https", null, "api.curseforge.com", -1, "/v1/mods/%s/files/%s".formatted(projectId, fileId), null, null);
 		HttpResponse<String> filesResponse = httpClient.send(HttpRequest.newBuilder(filesUrl).headers("x-api-key", Main.config.getCfApiToken()).timeout(TIMEOUT).build(), BodyHandlers.ofString());
