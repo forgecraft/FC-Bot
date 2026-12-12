@@ -316,34 +316,7 @@ public final class ModUpdateHandler {
 			throw new RuntimeException("Unable to retrieve project id from the project slug, possible curse is broken?");
 		}
 
-		String fileName = filesResponseBody.get("data").getAsJsonObject().get("fileName").getAsString();
-
-		// This sometimes won't work but looks like it's only effected on ancient version of the game
-		// Example: https://mediafiles.forgecdn.net/files/538/70/gi.class with the file id of 538070... why does it miss
-		// 		    the 0 and why do none of the other files I've tested do the same even when the 0 sits in the same place?
-		String[] parts = new String[] {
-				fileId.substring(0, 4),
-				fileId.substring(4, Math.min(7, fileId.length()))
-		};
-
-		// Run over each possible endpoint to generate a download url. If we hit a 200, we've got the correct file!
-		URI lookupUrl = null;
-		boolean foundValid = false;
-		String[] variants = new String[]{"mediafilez", "mediafiles", "media", "edge"};
-		for (String variant : variants) {
-			lookupUrl = new URI("https", null, "%s.forgecdn.net".formatted(variant), -1, "/files/%s/%s/%s".formatted(parts[0], parts[1], fileName), null, null);
-			HttpResponse<String> fileDownloadReq = httpClient.send(HttpRequest.newBuilder(lookupUrl).timeout(Duration.ofSeconds(5)).build(), BodyHandlers.ofString());
-			if (fileDownloadReq.statusCode() == 200) {
-				foundValid = true;
-				break;
-			}
-		}
-
-		if (!foundValid) {
-			throw new RuntimeException("Unable to find any files on forgecdn with the id of %s".formatted(fileId));
-		}
-
-		return lookupUrl;
+		return URI.create(filesResponseBody.get("data").getAsJsonObject().get("downloadUrl").getAsString());
 	}
 
 	private static InstallResult handleDownload(Long channelId, URI uri, Path instancePath, boolean simulate) throws Exception {
